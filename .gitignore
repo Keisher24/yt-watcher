@@ -1,0 +1,10 @@
+.DS_Store
+.data/
+.runtime/
+build/
+dist/
+node_modules/
+.env
+*.log
+__pycache__/
+output/
