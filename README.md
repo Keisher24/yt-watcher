@@ -1,69 +1,77 @@
 # YT Watcher
 
-A native macOS workspace for turning a YouTube video into summaries, lessons, podcast notes, trading frameworks, and implementation playbooks. Combine output styles, choose any mix of four editable prompts, add your own instructions, and keep the results in a searchable personal history.
+A native Mac workspace that turns YouTube videos into summaries, beginner lessons, podcast notes, trading frameworks, and practical playbooks. Mix output styles, combine four editable prompts, and keep your results in a personal library.
 
-## Open the app
+**Using this on your own Mac? Start with [INSTALL.md](INSTALL.md).** Each person installs local video tools and signs in to their own provider. You do not need the repository owner's watch skill, API keys, or account.
 
-Open **build/YT Watcher.app** in Finder. No terminal or running web server is required. You can copy the app to your Applications folder yourself. The bundled app uses the existing Node.js, Python, and watch dependencies on this Mac.
+## Install and open
 
-1. Paste a YouTube video URL.
-2. Choose one or more output styles.
-3. Select any combination of the four prompts. Use the small edit button to customize a prompt.
-4. Leave **Local · captions / WhisperX** selected.
-5. Choose **Codex · use my ChatGPT sign-in** for finished outputs, or **Evidence only** to stop after extraction.
-6. Click **Create workspace**. Watch the stage update, or work on another video while it runs.
+1. Download the Mac ZIP matching your CPU from a successful [GitHub Actions run](https://github.com/Keisher24/yt-watcher/actions).
+2. Unzip it and run the included `Setup-YT-Watcher.command`. It asks before downloading dependencies and the WhisperX model. Install Homebrew first if needed.
+3. Install the official **Codex CLI** or **Claude Code CLI**, then sign in through that tool using your own account. Installing the desktop chat app alone is not sufficient.
+4. Open `YT Watcher.app`, check **Settings → Local video processing**, and select your provider.
+5. Paste a video link, choose outputs and prompts, and click **Create workspace**. The answer appears inside YT Watcher.
 
-Results include the generated output, the exact prompts applied, extracted frames, and the raw evidence report. You can copy the output, export Markdown through a native Save dialog, reuse a setup, cancel queued/running jobs, or delete a completed workspace and its evidence. Prompt edits apply to future runs; past runs retain their original prompt snapshots.
+The full guide covers setup requirements, provider login, Intel vs Apple Silicon, source builds, downloads, and troubleshooting: **[Installation guide](INSTALL.md)**.
 
-**Podcast notes** means written notes about a podcast, not generated audio.
+## Your provider, your account
 
-### Processing and privacy
-
-| Choice | What runs locally | What leaves the Mac |
+| Analysis choice | Connection | Result |
 | --- | --- | --- |
-| Local + Codex | Download, captions, WhisperX fallback, frame extraction, history | Transcript and sampled frames are sent to OpenAI through your signed-in Codex CLI for the requested outputs |
-| Local + evidence only | Download, captions, WhisperX fallback, frame extraction, history | Source-service download requests; no AI analysis is requested |
-| Gemini | App interface and history | Google receives the YouTube link or media through the configured Gemini API |
+| Codex | Your installed Codex CLI and its official authentication | Answer inside YT Watcher |
+| Claude Code | Your installed, unmodified official Claude Code CLI and its official authentication | Answer inside YT Watcher |
+| Evidence only | No model connection | Transcript/report and applied prompts for use with another LLM |
 
-Local processing is the default. Gemini is optional and is never selected as a fallback. Codex analysis uses the installed CLI's authentication, not a key embedded in this app. Account availability, network access, context limits, and usage limits still apply. No local language model is bundled, so evidence-only processing cannot generate a finished lesson or summary.
+Choose a provider for each video and optionally enter a model name available to that provider/account. Leave the model blank for its default. Provider installation detection does not prove authentication, account eligibility, model access, or available usage.
 
-The local engine preserves your existing watch transcription backend. On this Mac it is **WhisperX**, with native captions tried first. If someone changes that configuration to a cloud transcription provider, that provider's audio-upload behavior applies. No watch configuration or credentials are modified by this app.
+YT Watcher does not implement its own Claude Pro or ChatGPT login and does not collect subscription tokens. The official CLI handles authentication and provider billing. This app does not intermediate paid usage on friends' behalf.
 
-## Requirements
+Direct adapters currently cover Codex and Claude Code. Other LLMs can use exported Markdown manually; automatic compatibility requires another provider adapter.
 
-- macOS 13 or later; the included executable is built for Apple Silicon.
-- Node.js 22+ at `/usr/local/bin/node` or `/opt/homebrew/bin/node`.
-- Python 3.10+.
-- Existing `ffmpeg`, `ffprobe`, and `yt-dlp` commands.
-- Existing watch configuration and WhisperX environment for videos without captions.
-- Signed-in Codex CLI at `~/.local/bin/codex` for Codex output generation.
-- A Gemini API key only if you explicitly choose Gemini.
+## Local video processing
 
-The application reads watch settings privately from the existing watch configuration. The app does not expose keys to its interface, logs, or exports. The bundled `vendor/watch` scripts are a snapshot of the installed watch engine, version 0.3.2; future changes to the original skill are not automatically copied into the app.
+Native captions are tried first. When captions are missing, **WhisperX runs locally**. Local runs explicitly select the WhisperX backend and never automatically switch to cloud transcription or Gemini. The bundled installer provisions a separate managed Python 3.12 environment and warms the local model caches.
 
-Optional environment overrides: `YT_WATCHER_DATA`, `YT_WATCHER_PYTHON`, and `YT_WATCHER_CODEX`.
+On first launch, the setup screen checks FFmpeg, FFprobe, yt-dlp, and WhisperX readiness. Missing local prerequisites block local runs until setup succeeds. Installation starts only after the person confirms the package/model download. Progress, failures, and cancellation are visible in Settings.
 
-## Data
+Allow about 1.5 GB of initial downloads, at least 3 GB free disk, and 8 GB RAM. Long videos require more resources. Node.js 22+, Python 3.10+, FFmpeg/FFprobe, yt-dlp, uv, and Deno are covered by the Mac setup helper.
 
-The native app normally saves to `~/Library/Application Support/YT Watcher/`. Browser/development mode defaults to `.data/` in the project. Runtime evidence, credentials, build output, and earlier documents are ignored by Git.
+**Local transcription does not mean offline AI reasoning.** Codex and Claude Code receive the transcript and sampled frames through your chosen provider. Source services are contacted for downloads. Gemini remains optional and is never a fallback.
 
-- `settings.json`: four prompts and default engine.
-- `runs.json`: run setup, status, outputs, and extraction report.
-- `evidence/<run id>/`: run-owned media, transcript, and frames.
-- The view saves unfinished input as a draft in the local WebKit storage.
+## Features
 
-Jobs run one at a time. Closing the app cancels active subprocess groups; unfinished jobs are marked interrupted on the next launch. There is no automatic background processing after quitting. Deleting a workspace permanently removes its saved output and evidence after a confirmation dialog. Downloads can be large, so remove workspaces you no longer need.
+- Summary, Teach me, Podcast notes, Trading analysis, and Build a playbook, individually or combined.
+- Four editable reusable prompts, any combination, plus custom instructions.
+- Optional model selection and focus start/end times.
+- Persistent run queue, cancellation, personal history, search, and saved prompt snapshots.
+- Generated output, source frames, raw evidence, copy, Markdown export, and setup reuse.
+- Native Mac window, clipboard, menus, and Save dialog; no localhost server is needed by the Mac app.
+
+Podcast notes are written notes, not generated audio. Trading output is an analysis of source claims, not live market data or personalized advice.
+
+## Platform support
+
+| Platform | Current experience |
+| --- | --- |
+| Apple Silicon Mac | Native app built and UI-checked on the development Mac. Clean-machine installation still requires validation. |
+| Intel Mac | Native source build and separate CI artifact configured. WhisperX installation needs validation on Intel. |
+| Windows | Experimental browser mode and setup helper. No native Windows executable is included. |
+
+See [INSTALL.md](INSTALL.md) for exact support limits. The native Mac builds are ad hoc signed, not Apple-notarized public releases.
 
 ## Development
 
-No npm dependencies are needed. All application runtime code uses Node.js standard-library APIs, Python standard-library APIs, and native AppKit/WebKit.
+Application code has no npm runtime dependencies. The Node/Python application uses their standard libraries; video tools, WhisperX, the provider CLI, and the Mac compiler are separate prerequisites.
 
 ```sh
+npm run doctor         # Check local video dependencies without downloads
+npm run setup:local    # Explicitly install local tools/WhisperX
 npm test
 npm run build:mac
+npm run package:mac
 ```
 
-`npm run build:mac` compiles the Swift host, generates the icon, copies runtime files into the app bundle, and applies an ad hoc code signature. Rebuild after editing source files. Public distribution would require an Apple Developer signing identity and notarization. Do not treat this local build as a signed public release.
+Mac source builds require Apple's Command Line Tools. The packaged Mac ZIP contains the app, a first-time setup helper, and installation instructions.
 
 Optional browser mode:
 
@@ -71,37 +79,33 @@ Optional browser mode:
 npm start
 ```
 
-Open the URL printed by the process. It includes a per-launch access token. Browser mode requires permission to bind a loopback port. The native app communicates over private stdin/stdout instead, so it needs no listening socket. Do not share a browser-mode token URL.
+Open the printed loopback URL, which contains a per-launch access token. Keep the token private. The native app uses a private stdin/stdout bridge instead of an HTTP listener.
 
-## Architecture
+## Data and configuration
 
-- `native/Watcher.swift`: native app window, menus, clipboard, Save dialog, secure WebKit scheme, and private API bridge.
-- `web/`: responsive interface with no external scripts, styles, fonts, or telemetry.
-- `src/domain.mjs`: source validation, output styles, prompt defaults, and prompt composition.
-- `src/server.mjs`: shared API handlers, persistent queue, processing lifecycle, cancellation, exports, and confined frame access.
-- `src/bridge.mjs`: newline-delimited JSON transport between the native host and the API handlers.
-- `src/runner.py`: structured adapter around the bundled watch scripts.
-- `src/synthesize.mjs`: Codex adapter. Creates an isolated ephemeral read-only session, supplies the transcript and every extracted frame with timestamp labels, and preserves evidence if analysis fails.
-- `vendor/watch/`: existing video-processing implementation and license notice.
-- `tests/`: domain, API, persistence, queue, cancellation, failure handling, path confinement, and analysis-adapter tests.
+The native Mac app stores runs and prompts under `~/Library/Application Support/YT Watcher/`. Browser mode defaults to `.data/` in the project. Each computer owns its own history. Runtime data, credentials, logs, generated media, and builds are ignored by Git.
 
-The native API is exposed only to the app's own top-level WebKit frame. The optional HTTP API binds only to loopback, checks the host and origin, and requires a random token. Source inputs accept valid HTTPS YouTube video URLs only. Commands use argument arrays without a shell. Video content is explicitly treated as untrusted evidence in the analysis prompt. The Codex session ignores user config so unrelated MCP servers are not loaded, and receives instructions not to browse or execute tools.
+The bundled video installer uses the existing watch config location `~/.config/watch/.env` and its managed cache. Installation explicitly selects the local/WhisperX configuration while preserving existing keys. Normal runs force the local WhisperX fallback without editing provider credentials. The app never copies the owner's configuration to another computer.
 
-## Verification performed
+Executable overrides: `YT_WATCHER_NODE` (native Mac host), `YT_WATCHER_PYTHON`, `YT_WATCHER_CODEX`, and `YT_WATCHER_CLAUDE`. Use absolute executable paths. `YT_WATCHER_DATA` selects another data directory. Provider discovery checks normal PATH, Homebrew paths, and each user's `.local/bin`.
 
-- **14 automated tests pass.** API handlers are exercised through the same in-memory transport used by the native bridge, without requiring an open port.
-- Native Swift host compiles; bundle plist and ad hoc code signature validate.
-- Native app was opened and visually inspected through the desktop UI.
-- Mixed output selections, all four prompts, prompt editing/saving, clean new-workspace reset, and processing settings were checked in the real app.
-- The actual watch engine processed a generated two-second test video and extracted visual evidence successfully.
-- The Codex adapter was tested with a controlled process substitute to verify exact arguments, all-frame attachment, prompt grounding, isolated read-only execution, and preserved evidence on failure.
+## Architecture and checks
 
-**Not verified live:** a full public YouTube download followed by an authenticated Codex model response; Gemini availability; public signed distribution. Network access from the build environment is restricted. No success is fabricated when a provider or download fails. A failed analysis retains its local extraction report and frames for inspection/export.
+- `native/Watcher.swift`: native Mac host, menus, setup entry, clipboard, and private bridge.
+- `web/`: responsive UI and explicit first-time setup.
+- `src/server.mjs`: shared API, setup lifecycle, queue, persistence, validation, and exports.
+- `src/runner.py`, `src/local_setup.py`: structured local video adapter and opt-in WhisperX setup.
+- `src/synthesize.mjs`: provider registry, Codex/Claude Code adapters, vision inputs, model selection, and evidence grounding.
+- `src/runtime.mjs`: executable discovery, bounded subprocess execution, cancellation, and credential redaction.
+- `vendor/watch/`: bundled video-processing snapshot, v0.3.2, with license notice.
+- `tests/`: source validation, persistence, queue, explicit installation consent, readiness gating, setup cancellation/retry, provider arguments, frame attachments, and error handling.
 
-## Repository and continuous integration
+**26 automated tests pass locally.** The native Mac host compiles and its code signature validates. The setup/provider screen was checked in the native app: existing WhisperX and Codex were detected, and the absent Claude Code CLI was correctly reported. A local fixture video previously verified frame extraction.
 
-Source repository: [Keisher24/yt-watcher](https://github.com/Keisher24/yt-watcher) (private).
+Provider adapters are tested with controlled subprocess substitutes, not fabricated live model results. A complete fresh-computer install, actual Claude generation, live YouTube-to-provider generation, Intel WhisperX, and Windows operation still need end-to-end validation. Failed analysis preserves the extraction report and frames.
 
-GitHub Actions runs the automated tests on Linux and Apple Silicon macOS, builds the native app on macOS, verifies its ad hoc signature, and uploads a Mac app ZIP as a workflow artifact. These hosted checks are separate from the local verification documented above; inspect the Actions page for their current results.
+GitHub Actions runs tests on Linux, Windows, Apple Silicon macOS, and Intel macOS, and packages a Mac ZIP per architecture. These checks do not install a full WhisperX model or sign in to any provider, and should not be presented as proving a clean installation or live generation. Check the Actions page for the current hosted results.
 
-Before a public release, review vendor attribution, add distribution signing/notarization, and decide whether to bundle dependencies or offer first-run dependency setup. Never commit `.data`, watch settings, authentication, extracted videos, or personal outputs.
+## Contributions
+
+Fork the repository and propose changes through a pull request. @Keisher24 owns all code and configuration and controls acceptance into `main`. See [CONTRIBUTING.md](CONTRIBUTING.md). Never include account credentials, watch settings, transcripts, downloaded personal media, or runtime data in a contribution.

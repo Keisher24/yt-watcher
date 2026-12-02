@@ -1,0 +1,45 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {spawn} from 'node:child_process';
+
+export function runtimeEnv(env=process.env){
+  const home=env.HOME||os.homedir();
+  const extra=[path.join(home,'.local/bin'),path.join(home,'.npm-global/bin'),'/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin'];
+  return {...env,PATH:[...new Set([...(env.PATH||'').split(path.delimiter),...extra].filter(Boolean))].join(path.delimiter),PYTHONUNBUFFERED:'1',PYTHONDONTWRITEBYTECODE:'1'};
+}
+export async function findExecutable(name,{env=process.env,access=fs.access}={}){
+  const override=env[`YT_WATCHER_${name.toUpperCase()}`];
+  if(override){if(!path.isAbsolute(override))return null;try{await access(override,1);return override;}catch{return null;}}
+  for(const dir of runtimeEnv(env).PATH.split(path.delimiter)){
+    if(!path.isAbsolute(dir))continue;
+    const names=process.platform==='win32'?[name+'.exe',name+'.cmd',name]:[name];
+    for(const file of names){const candidate=path.join(dir,file);try{await access(candidate,1);return candidate;}catch{}}
+  }
+  return null;
+}
+export function redact(text){return String(text).replace(/(?:AIza[\w-]{25,}|sk-[\w-]{20,}|gh[pousr]_[\w]{20,})/g,'[redacted credential]');}
+export async function runChild(executable,args,{cwd,env=runtimeEnv(),input='',signal,onStdout,onLog,timeoutMs=20*60*1000,maxOutput=12_000_000,spawnProcess=spawn,label='Process'}={}){
+  if(process.platform==='win32'&&/\.cmd$/i.test(executable)){
+    const command=path.basename(executable,'.cmd').toLowerCase();
+    const relative=command==='codex'?'node_modules/@openai/codex/bin/codex.js':command==='claude'?'node_modules/@anthropic-ai/claude-code/cli.js':null;
+    if(!relative)throw Error('Install the native CLI executable or set its YT_WATCHER override to an executable path.');
+    const script=path.join(path.dirname(executable),relative);await fs.access(script);
+    executable=process.execPath;args=[script,...args];
+  }
+  return new Promise((resolve,reject)=>{
+    if(signal?.aborted)return reject(Error('Cancelled.'));
+    let proc,stdout='',stderr='',settled=false,timer;
+    const kill=()=>{try{if(process.platform==='win32'){if(proc.pid){const killer=spawn('taskkill.exe',['/PID',String(proc.pid),'/T','/F'],{stdio:'ignore',windowsHide:true});killer.on('error',()=>proc.kill());}else proc.kill();}else process.kill(-proc.pid,'SIGTERM');}catch{}};
+    const finish=(error,result)=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);error?reject(error):resolve(result);};
+    const abort=()=>{kill();finish(Error('Cancelled.'));};
+    try{proc=spawnProcess(executable,args,{cwd,env,detached:process.platform!=='win32',stdio:['pipe','pipe','pipe']});}catch(e){return finish(Error(`${label} could not start: ${e.message}`));}
+    timer=setTimeout(()=>{kill();finish(Error(`${label} timed out. Your saved evidence is preserved.`));},timeoutMs);
+    signal?.addEventListener('abort',abort,{once:true});
+    proc.on('error',e=>finish(Error(`${label} could not start: ${e.message}`)));
+    proc.stdout.on('data',chunk=>{stdout+=chunk;if(stdout.length>maxOutput){kill();return finish(Error(`${label} output exceeded the size limit.`));}onStdout?.(String(chunk));});
+    proc.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-6000);onLog?.(redact(String(chunk)));});
+    proc.stdin.on('error',()=>{});proc.stdin.end(input);
+    proc.on('close',code=>finish(null,{code,stdout,stderr:redact(stderr)}));
+  });
+}

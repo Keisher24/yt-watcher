@@ -15,15 +15,23 @@ def main():
     if sys.argv[1] == 'status':
         import shutil
         c = get_config()
+        from local_setup import check
+        local = check()
         print(json.dumps({'engine': c['engine'], 'geminiReady': bool(load_gemini_key()),
-                          'model': c['gemini_model'], 'backend': c['whisper_backend'],
+                          'model': c['gemini_model'], 'backend': 'whisperx', 'local': local,
                           'tools': {x: bool(shutil.which(x)) for x in ('ffmpeg', 'ffprobe', 'yt-dlp')}}))
+        return
+    if sys.argv[1] == 'setup':
+        import subprocess
+        from local_setup import check
+        code = subprocess.run([sys.executable, str(ROOT / 'src' / 'local_setup.py'), '--install'], stdout=sys.stderr, stderr=sys.stderr).returncode
+        print(json.dumps({'code': code, 'local': check()}))
         return
     request = json.load(sys.stdin)
     import watch
     argv = ['watch', request['url'], '--engine', request['engine'], '--question', request['question'], '--out-dir', request['outDir']]
     if request['engine'] == 'local':
-        argv.extend(['--detail', request['detail']])
+        argv.extend(['--detail', request['detail'], '--whisper', 'whisperx'])
     for flag in ('start', 'end'):
         if request.get(flag): argv.extend(['--' + flag, request[flag]])
     sys.argv = argv

@@ -1,0 +1,5 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+const python=process.env.YT_WATCHER_PYTHON||(process.platform==='win32'?'python':'python3');
+test('local runner explicitly selects WhisperX, never auto or a cloud fallback',()=>{const source=`import json, sys, types\nsys.path.insert(0, 'src')\nimport runner\nwatch=types.ModuleType('watch')\ndef main():\n    print('ARGV='+json.dumps(sys.argv))\n    return 0\nwatch.main=main\nsys.modules['watch']=watch\nsys.argv=['runner','run']\nrunner.main()\n`;const result=spawnSync(python,['-c',source],{input:JSON.stringify({url:'https://youtu.be/dQw4w9WgXcQ',engine:'local',detail:'balanced',question:'Explain',outDir:'unused'}),encoding:'utf8'});assert.equal(result.status,0,result.stderr);const report=JSON.parse(result.stdout).report;const args=JSON.parse(report.split('ARGV=')[1]);assert.equal(args[args.indexOf('--whisper')+1],'whisperx');assert.equal(args[args.indexOf('--engine')+1],'local');});

@@ -10,7 +10,7 @@ final class WatcherApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     var pending: [String: ([String: Any]) -> Void] = [:]
     var buffer = ""
     var downloadName = "workspace.md"
-    let nodePaths = ["/usr/local/bin/node", "/opt/homebrew/bin/node"]
+    var nodePaths: [String] { [ProcessInfo.processInfo.environment["YT_WATCHER_NODE"] ?? "", "/opt/homebrew/bin/node", "/usr/local/bin/node"] }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -39,6 +39,7 @@ final class WatcherApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         bar.addItem(appItem)
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About YT Watcher", action: #selector(about), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Run first-time setup…", action: #selector(openSetup), keyEquivalent: "")
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Hide YT Watcher", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(withTitle: "Quit YT Watcher", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -59,13 +60,21 @@ final class WatcherApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         NSApp.mainMenu = bar
         NSApp.windowsMenu = windowMenu
     }
+    @objc func openSetup() {
+        if let setup = Bundle.main.resourceURL?.appendingPathComponent("scripts/setup-mac.command") { NSWorkspace.shared.open(setup) }
+    }
     @objc func about() {
-        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "YT Watcher", .applicationVersion: "1.0.0", .credits: NSAttributedString(string: "Your personal video workspace.\nPowered by the watch video engine.")])
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "YT Watcher", .applicationVersion: "1.1.0", .credits: NSAttributedString(string: "Your personal video workspace.\nPowered by the watch video engine.")])
     }
     func startBackend() {
         guard let resource = Bundle.main.resourceURL,
               let node = nodePaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            showError("Node.js is required. Install Node.js 22 or later, then reopen YT Watcher.")
+            let alert = NSAlert()
+            alert.messageText = "First-time setup is needed"
+            alert.informativeText = "Run Setup-YT-Watcher.command from the downloaded folder to install Node.js, Python, local video tools and WhisperX. Then install and sign in to your own Codex or Claude Code CLI."
+            alert.addButton(withTitle: "Open setup")
+            alert.addButton(withTitle: "Close")
+            if alert.runModal() == .alertFirstButtonReturn, let setup = Bundle.main.resourceURL?.appendingPathComponent("scripts/setup-mac.command") { NSWorkspace.shared.open(setup) }
             return
         }
         let process = Process()
