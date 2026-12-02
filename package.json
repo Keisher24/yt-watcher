@@ -1,0 +1,16 @@
+{
+  "name": "yt-watcher",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A local macOS video workspace powered by watch",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "build:mac": "bash scripts/build-mac.sh",
+    "package:mac": "bash scripts/package.sh"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

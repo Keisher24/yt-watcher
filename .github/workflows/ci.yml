@@ -1,0 +1,43 @@
+name: Test and build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test application
+        run: npm test
+      - name: Check Python syntax
+        run: python3 -m py_compile src/runner.py vendor/watch/*.py
+      - name: Build native Mac app
+        if: runner.os == 'macOS'
+        run: npm run build:mac
+      - name: Verify app signature
+        if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict 'build/YT Watcher.app'
+      - name: Package Mac app
+        if: runner.os == 'macOS'
+        run: npm run package:mac
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: YTWatcher-macOS
+          path: dist/YTWatcher-macOS.zip
