@@ -1,5 +1,9 @@
 #!/bin/bash
 set -euo pipefail
+if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
+  echo 'This release supports Apple Silicon Macs only. Intel WhisperX dependencies are incompatible.' >&2
+  exit 2
+fi
 cd "$(dirname "$0")/.."
 APP="$PWD/build/YT Watcher.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" .runtime/swift-cache .runtime/AppIcon.iconset

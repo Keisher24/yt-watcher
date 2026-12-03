@@ -19,7 +19,7 @@ export async function findExecutable(name,{env=process.env,access=fs.access}={})
   return null;
 }
 export function redact(text){return String(text).replace(/(?:AIza[\w-]{25,}|sk-[\w-]{20,}|gh[pousr]_[\w]{20,})/g,'[redacted credential]');}
-export async function runChild(executable,args,{cwd,env=runtimeEnv(),input='',signal,onStdout,onLog,timeoutMs=20*60*1000,maxOutput=12_000_000,spawnProcess=spawn,label='Process'}={}){
+export async function runChild(executable,args,{cwd,env=runtimeEnv(),input='',signal,onStdout,onLog,timeoutMs=20*60*1000,killGraceMs=1500,maxOutput=12_000_000,spawnProcess=spawn,label='Process'}={}){
   if(process.platform==='win32'&&/\.cmd$/i.test(executable)){
     const command=path.basename(executable,'.cmd').toLowerCase();
     const relative=command==='codex'?'node_modules/@openai/codex/bin/codex.js':command==='claude'?'node_modules/@anthropic-ai/claude-code/cli.js':null;
@@ -29,17 +29,32 @@ export async function runChild(executable,args,{cwd,env=runtimeEnv(),input='',si
   }
   return new Promise((resolve,reject)=>{
     if(signal?.aborted)return reject(Error('Cancelled.'));
-    let proc,stdout='',stderr='',settled=false,timer;
-    const kill=()=>{try{if(process.platform==='win32'){if(proc.pid){const killer=spawn('taskkill.exe',['/PID',String(proc.pid),'/T','/F'],{stdio:'ignore',windowsHide:true});killer.on('error',()=>proc.kill());}else proc.kill();}else process.kill(-proc.pid,'SIGTERM');}catch{}};
-    const finish=(error,result)=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);error?reject(error):resolve(result);};
-    const abort=()=>{kill();finish(Error('Cancelled.'));};
+    let proc,stdout='',stderr='',settled=false,timer,killTimer,stopError;
+    const signalTree=(force=false)=>{
+      if(!proc?.pid)return;
+      try{
+        if(process.platform==='win32'){
+          const killer=spawn('taskkill.exe',['/PID',String(proc.pid),'/T',...(force?['/F']:[])],{stdio:'ignore',windowsHide:true});
+          killer.on('error',()=>{try{proc.kill(force?'SIGKILL':'SIGTERM');}catch{}});
+        }else process.kill(-proc.pid,force?'SIGKILL':'SIGTERM');
+      }catch{}
+    };
+    const finish=(error,result)=>{if(settled)return;settled=true;clearTimeout(timer);clearTimeout(killTimer);signal?.removeEventListener('abort',abort);error?reject(error):resolve(result);};
+    // Do not release the queue or delete the analysis directory until close confirms exit.
+    const stop=error=>{
+      if(stopError||settled)return;
+      stopError=error;clearTimeout(timer);signalTree();
+      killTimer=setTimeout(()=>signalTree(true),killGraceMs);
+    };
+    const abort=()=>stop(Error('Cancelled.'));
     try{proc=spawnProcess(executable,args,{cwd,env,detached:process.platform!=='win32',stdio:['pipe','pipe','pipe']});}catch(e){return finish(Error(`${label} could not start: ${e.message}`));}
-    timer=setTimeout(()=>{kill();finish(Error(`${label} timed out. Your saved evidence is preserved.`));},timeoutMs);
+    timer=setTimeout(()=>stop(Error(`${label} timed out. Your saved evidence is preserved.`)),timeoutMs);
     signal?.addEventListener('abort',abort,{once:true});
     proc.on('error',e=>finish(Error(`${label} could not start: ${e.message}`)));
-    proc.stdout.on('data',chunk=>{stdout+=chunk;if(stdout.length>maxOutput){kill();return finish(Error(`${label} output exceeded the size limit.`));}onStdout?.(String(chunk));});
+    proc.stdout.on('data',chunk=>{if(stopError)return;stdout+=chunk;if(stdout.length>maxOutput)return stop(Error(`${label} output exceeded the size limit.`));onStdout?.(String(chunk));});
     proc.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-6000);onLog?.(redact(String(chunk)));});
+    proc.on('close',code=>{if(stopError)signalTree(true);finish(stopError,{code,stdout,stderr:redact(stderr)});});
     proc.stdin.on('error',()=>{});proc.stdin.end(input);
-    proc.on('close',code=>finish(null,{code,stdout,stderr:redact(stderr)}));
+    if(signal?.aborted)abort();
   });
 }

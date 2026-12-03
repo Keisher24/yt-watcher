@@ -2,8 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {buildPrompt} from './domain.mjs';
 import {findExecutable,runChild,redact} from './runtime.mjs';
+export const CODEX_BLOCKED_REASON='Automatic Codex analysis is disabled because a complete tool-free boundary has not been verified. Choose Evidence only and export Markdown for Codex, or use Claude Code.';
 export const PROVIDERS=[
-  {id:'codex',name:'Codex',description:'Installed Codex CLI · sign in through Codex',vision:true},
+  {id:'codex',name:'Codex',description:'Installed Codex CLI · sign in through Codex',vision:true,blockedReason:CODEX_BLOCKED_REASON},
   {id:'claude',name:'Claude Code',description:'Installed official Claude Code CLI · sign in through Claude Code',vision:true},
   {id:'none',name:'Evidence only',description:'Export transcript, prompts, and frames for another LLM',vision:false}
 ];
@@ -35,9 +36,19 @@ export function parseClaudeResult(stdout){
   if(typeof result.result!=='string'||!result.result.trim())throw Error('Claude Code returned no output. Your local evidence is preserved.');
   return result.result.trim();
 }
+export function codexFailure({code,stdout='',stderr=''}){
+  const messages=[];
+  for(const line of stdout.split('\n')){
+    try{const event=JSON.parse(line);const message=event.type==='error'?event.message:event.type==='turn.failed'?event.error?.message:null;if(typeof message==='string')messages.push(message);}catch{}
+  }
+  const detail=redact(messages.join('\n')||stderr||'Check Codex sign-in, model access, usage limits, and network connection.').slice(-1500);
+  return `Codex analysis failed (${code}). ${detail}`;
+}
 export async function synthesize(job,options={}){
   const {dataDir,signal,onLog,spawnProcess}=options;
   const provider=job.analysis||'codex';if(!['codex','claude'].includes(provider))throw Error('Choose Codex or Claude Code for AI analysis.');
+  // Process substitutes are trusted test dependencies, never accepted from API requests.
+  if(provider==='codex'&&!spawnProcess)throw Error(CODEX_BLOCKED_REASON);
   const {frames,prompt}=await prepareSynthesis(job,{dataDir});
   const executable=options.executable||await findExecutable(provider);
   // A controlled process substitute in tests need not have the real CLI installed.
@@ -54,7 +65,7 @@ export async function synthesize(job,options={}){
     for(const frame of frames)args.push('-i',frame.file);if(job.model)args.push('--model',job.model);args.push('-');
     onLog?.('Writing your selected outputs with Codex…');
     const result=await runChild(executable||'codex',args,{cwd:workspace,input:prompt,signal,spawnProcess,label:'Codex',onLog});
-    if(result.code!==0)throw Error(`Codex analysis failed (${result.code}). ${result.stderr.slice(-1500)}`);
+    if(result.code!==0)throw Error(codexFailure(result));
     const content=await fs.readFile(answer,'utf8');if(!content.trim())throw Error('Codex returned no output. Your local evidence is preserved.');return content.trim();
   }finally{await fs.rm(workspace,{recursive:true,force:true});}
 }

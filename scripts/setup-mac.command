@@ -1,5 +1,9 @@
 #!/bin/bash
 set -euo pipefail
+if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
+  echo 'This release supports Apple Silicon Macs only. Intel WhisperX dependencies are incompatible.' >&2
+  exit 2
+fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [[ -f "$HERE/../src/local_setup.py" ]]; then
   ROOT="$(cd "$HERE/.." && pwd)"

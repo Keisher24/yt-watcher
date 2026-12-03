@@ -6,9 +6,9 @@ A native Mac workspace that turns YouTube videos into summaries, beginner lesson
 
 ## Install and open
 
-1. Download the Mac ZIP matching your CPU from a successful [GitHub Actions run](https://github.com/Keisher24/yt-watcher/actions).
+1. Download the Apple Silicon Mac ZIP (`YTWatcher-macOS-arm64`) from a successful [GitHub Actions run](https://github.com/Keisher24/yt-watcher/actions).
 2. Unzip it and run the included `Setup-YT-Watcher.command`. It asks before downloading dependencies and the WhisperX model. Install Homebrew first if needed.
-3. Install the official **Codex CLI** or **Claude Code CLI**, then sign in through that tool using your own account. Installing the desktop chat app alone is not sufficient.
+3. Install the official **Claude Code CLI** for automatic answers, then sign in through that tool using your own account. Codex currently uses manual evidence export. Installing the desktop chat app alone is not sufficient.
 4. Open `YT Watcher.app`, check **Settings → Local video processing**, and select your provider.
 5. Paste a video link, choose outputs and prompts, and click **Create workspace**. The answer appears inside YT Watcher.
 
@@ -18,7 +18,7 @@ The full guide covers setup requirements, provider login, Intel vs Apple Silicon
 
 | Analysis choice | Connection | Result |
 | --- | --- | --- |
-| Codex | Your installed Codex CLI and its official authentication | Answer inside YT Watcher |
+| Codex | Export evidence and use your own Codex session manually | Automatic connection disabled until a complete tool-free boundary is verified |
 | Claude Code | Your installed, unmodified official Claude Code CLI and its official authentication | Answer inside YT Watcher |
 | Evidence only | No model connection | Transcript/report and applied prompts for use with another LLM |
 
@@ -26,7 +26,7 @@ Choose a provider for each video and optionally enter a model name available to 
 
 YT Watcher does not implement its own Claude Pro or ChatGPT login and does not collect subscription tokens. The official CLI handles authentication and provider billing. This app does not intermediate paid usage on friends' behalf.
 
-Direct adapters currently cover Codex and Claude Code. Other LLMs can use exported Markdown manually; automatic compatibility requires another provider adapter.
+Automatic analysis currently supports Claude Code. Automatic Codex analysis is blocked at both the API and adapter boundaries; an installed Codex CLI does not enable it. The prior Codex adapter remains testable only through trusted process substitutes for future hardening. Other LLMs can use exported Markdown manually; automatic compatibility requires another provider adapter.
 
 ## Local video processing
 
@@ -36,7 +36,7 @@ On first launch, the setup screen checks FFmpeg, FFprobe, yt-dlp, and WhisperX r
 
 Allow about 1.5 GB of initial downloads, at least 3 GB free disk, and 8 GB RAM. Long videos require more resources. Node.js 22+, Python 3.10+, FFmpeg/FFprobe, yt-dlp, uv, and Deno are covered by the Mac setup helper.
 
-**Local transcription does not mean offline AI reasoning.** Codex and Claude Code receive the transcript and sampled frames through your chosen provider. Source services are contacted for downloads. Gemini remains optional and is never a fallback.
+**Local transcription does not mean offline AI reasoning.** Automatic Claude Code analysis sends the transcript and sampled frames to your provider. A manual Codex export is sent only when you provide it to Codex yourself. Source services are contacted for downloads. Gemini remains optional and is never a fallback.
 
 ## Features
 
@@ -54,7 +54,7 @@ Podcast notes are written notes, not generated audio. Trading output is an analy
 | Platform | Current experience |
 | --- | --- |
 | Apple Silicon Mac | Native app built and UI-checked on the development Mac. Clean-machine installation still requires validation. |
-| Intel Mac | Native source build and separate CI artifact configured. WhisperX installation needs validation on Intel. |
+| Intel Mac | Unsupported in this release. WhisperX 3.8.6 requires PyTorch 2.8, which has no Intel macOS wheel. Setup/build reject Intel before installation. |
 | Windows | Experimental browser mode and setup helper. No native Windows executable is included. |
 
 See [INSTALL.md](INSTALL.md) for exact support limits. The native Mac builds are ad hoc signed, not Apple-notarized public releases.
@@ -100,12 +100,22 @@ Executable overrides: `YT_WATCHER_NODE` (native Mac host), `YT_WATCHER_PYTHON`, 
 - `vendor/watch/`: bundled video-processing snapshot, v0.3.2, with license notice.
 - `tests/`: source validation, persistence, queue, explicit installation consent, readiness gating, setup cancellation/retry, provider arguments, frame attachments, and error handling.
 
-**26 automated tests pass locally.** The native Mac host compiles and its code signature validates. The setup/provider screen was checked in the native app: existing WhisperX and Codex were detected, and the absent Claude Code CLI was correctly reported. A local fixture video previously verified frame extraction.
+**36 automated tests pass locally.** Tests include the production Codex block, Intel setup rejection, stdout error parsing, and real subprocess termination. Build/signature/package checks are performed separately; a previous local fixture verified frame extraction and cached WhisperX speech transcription.
 
-Provider adapters are tested with controlled subprocess substitutes, not fabricated live model results. A complete fresh-computer install, actual Claude generation, live YouTube-to-provider generation, Intel WhisperX, and Windows operation still need end-to-end validation. Failed analysis preserves the extraction report and frames.
+Provider adapters are tested with controlled subprocess substitutes, not fabricated live model results. A complete fresh-computer install, actual Claude generation, live YouTube-to-provider generation and Windows operation still need end-to-end validation. Failed analysis preserves the extraction report and frames.
 
-GitHub Actions runs tests on Linux, Windows, Apple Silicon macOS, and Intel macOS, and packages a Mac ZIP per architecture. These checks do not install a full WhisperX model or sign in to any provider, and should not be presented as proving a clean installation or live generation. Check the Actions page for the current hosted results.
+GitHub Actions runs tests on Linux, Windows, and Apple Silicon macOS. It resolves the Apple Silicon WhisperX dependency stack and packages only the Apple Silicon Mac app. These checks do not install a full WhisperX model or sign in to any provider, and should not be presented as proving a clean installation or live generation. Check the Actions page for the current hosted results.
 
 ## Contributions
 
 Fork the repository and propose changes through a pull request. @Keisher24 owns all code and configuration and controls acceptance into `main`. See [CONTRIBUTING.md](CONTRIBUTING.md). Never include account credentials, watch settings, transcripts, downloaded personal media, or runtime data in a contribution.
+
+## Review fixes and verification
+
+This release targets Apple Silicon only. CI resolves the real WhisperX dependency stack before building the native artifact; it does not download model weights or validate a fresh installation.
+
+Cancellation and timeouts use a graceful stop, then force termination of the process group. Runs remain stopping until the child closes, before the next queued run starts or its analysis directory is removed. Real subprocess regression tests cover children that ignore termination and, on Unix, a stubborn descendant.
+
+The retained Codex adapter parses redacted JSON stdout errors and stderr fallbacks. It cannot be invoked with a real process in this release: the API and adapter both reject automatic Codex work. Tests use explicit trusted process substitutes, which are never accepted from HTTP/native requests. Use Evidence only to export Markdown to your own Codex session.
+
+Before distributing a release, manually validate installation from the downloaded ZIP on a fresh Apple Silicon Mac, captionless-video transcription, authenticated Claude text/image input, expired login, cancellation, and Gatekeeper handling. Local tests and CI builds are not evidence that these manual checks passed. Builds remain ad hoc signed and unnotarized.

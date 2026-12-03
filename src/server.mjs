@@ -1,13 +1,11 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import {PassThrough, Writable} from 'node:stream';
 import {fileURLToPath} from 'node:url';
-import {spawn} from 'node:child_process';
 import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {synthesize as synthesizeProvider,PROVIDERS} from './synthesize.mjs';
-import {findExecutable,runtimeEnv,redact} from './runtime.mjs';
+import {findExecutable,runtimeEnv,redact,runChild} from './runtime.mjs';
 import {MODES,PROMPTS,validateRun,buildPrompt} from './domain.mjs';
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const MAX_BODY=80000;
@@ -17,30 +15,25 @@ export async function createApp({dataDir=process.env.YT_WATCHER_DATA||path.join(
   const token=randomBytes(32).toString('hex'), jobs=new Map();
   let active=null,closing=false,writeChain=Promise.resolve(),setupTask=null,setupController=null;
   let setupState={status:'idle',stage:'',logs:[]};
-  let settings={prompts:PROMPTS,defaultEngine:'local',defaultAnalysis:'codex'};
+  let settings={prompts:PROMPTS,defaultEngine:'local',defaultAnalysis:'claude'};
   try {settings={...settings,...JSON.parse(await fs.readFile(path.join(dataDir,'settings.json'),'utf8'))};}catch{}
   try {for(const job of JSON.parse(await fs.readFile(path.join(dataDir,'runs.json'),'utf8'))){if(['running','queued'].includes(job.status)){job.status='interrupted';job.stage='App closed before this run finished.';}jobs.set(job.id,job);}}catch{}
   function atomic(name,value) {writeChain=writeChain.catch(()=>{}).then(async()=>{const tmp=path.join(dataDir,name+'.tmp');await fs.writeFile(tmp,JSON.stringify(value,null,2),{mode:0o600});await fs.rename(tmp,path.join(dataDir,name));});return writeChain;}
   const persist=()=>atomic('runs.json',[...jobs.values()]);
-  function startPython(args,{input,onLog,signal}={}) {
-    return new Promise((resolve,reject)=>{
-      if(signal?.aborted)return reject(Error('Cancelled.'));
-      const proc=spawn(python,[path.join(ROOT,'src/runner.py'),...args],{cwd:ROOT,env:runtimeEnv(),stdio:['pipe','pipe','pipe'],detached:process.platform!=='win32'});
-      let out='',err='',settled=false;
-      const stop=()=>{try{if(process.platform==='win32'){if(proc.pid){const killer=spawn('taskkill.exe',['/PID',String(proc.pid),'/T','/F'],{stdio:'ignore',windowsHide:true});killer.on('error',()=>proc.kill());}else proc.kill();}else process.kill(-proc.pid,'SIGTERM');}catch{}};
-      signal?.addEventListener('abort',stop,{once:true});
-      const timer=setTimeout(()=>{stop();done(Error('Processing exceeded 45 minutes. Try a shorter focus range.'));},45*60*1000);
-      function done(error,value){if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',stop);error?reject(error):resolve(value);}
-      proc.on('error',e=>done(Error(`Could not start Python: ${e.message}`)));
-      proc.stdout.on('data',d=>{out+=d;if(out.length>24_000_000){stop();done(Error('The evidence report exceeded the size limit. Try a shorter video.'));}});
-      proc.stderr.on('data',d=>{err=redact(err+d).slice(-6000);onLog?.(redact(String(d)));});
-      proc.on('close',code=>{if(signal?.aborted)return done(Error('Cancelled.'));try{const result=JSON.parse(out);if(result.error)throw Error(result.error);done(null,result);}catch(e){done(Error(e.message==='Unexpected end of JSON input'?(err||`Video engine exited with code ${code}.`):e.message));}});
-      proc.stdin.on('error',()=>{});proc.stdin.end(input?JSON.stringify(input):'');
+  async function startPython(args,{input,onLog,signal}={}) {
+    const result=await runChild(python,[path.join(ROOT,'src/runner.py'),...args],{
+      cwd:ROOT,env:runtimeEnv(),input:input?JSON.stringify(input):'',onLog,signal,
+      timeoutMs:45*60*1000,maxOutput:24_000_000,label:'Local video engine'
     });
+    let value;
+    try{value=JSON.parse(result.stdout);}catch{throw Error(result.stderr||`Video engine returned invalid JSON (exit ${result.code}).`);}
+    if(value.error)throw Error(redact(value.error));
+    if(result.code!==0)throw Error(result.stderr||`Video engine exited with code ${result.code}.`);
+    return value;
   }
   const readStatus=getStatus||(()=>startPython(['status']));
   const installLocal=setupProcess||((ctx)=>startPython(['setup'],ctx));
-  async function providerStatus(){return Promise.all(PROVIDERS.map(async p=>({...p,available:p.id==='none'||Boolean(await findExecutable(p.id))})));}
+  async function providerStatus(){return Promise.all(PROVIDERS.map(async p=>({...p,available:p.id==='none'||(!p.blockedReason&&Boolean(await findExecutable(p.id)))})));}
   function setupSnapshot(){return {...setupState,logs:[...setupState.logs]};}
   async function doSetup(){
     try{
@@ -70,7 +63,7 @@ export async function createApp({dataDir=process.env.YT_WATCHER_DATA||path.join(
         job.status='completed';job.stage=job.engine==='gemini'||['codex','claude'].includes(job.analysis)?'Your outputs are ready.':'Local evidence is ready.';job.content=job.content||(job.engine==='gemini'?job.report.split('## Answer (from Gemini)\n')[1]?.replace(/^\s*_[\s\S]*?_\s*/,'').trim()||job.report:job.report);}
       job.finishedAt=new Date().toISOString();
     }catch(e){if(!controller.signal.aborted){job.status='failed';job.stage='Processing stopped.';job.error=e.message;job.finishedAt=new Date().toISOString();}}
-    finally{await persist();const finished=active;active=null;finished?.resolveDone();void pump();}
+    finally{if(controller.signal.aborted){job.status='cancelled';job.stage='Cancelled by you.';job.finishedAt=new Date().toISOString();}await persist();const finished=active;active=null;finished?.resolveDone();void pump();}
   }
   const server=http.createServer(async(req,res)=>{
     const json=(status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
@@ -118,6 +111,7 @@ export async function createApp({dataDir=process.env.YT_WATCHER_DATA||path.join(
           let run;try{run=validateRun(body);}catch(e){return json(400,{error:e.message});}
           if([...jobs.values()].filter(j=>['queued','running'].includes(j.status)).length>=10)return json(429,{error:'The queue is full. Wait for a run to finish.'});
           if(setupTask)return json(409,{error:'Local setup is running. Wait for WhisperX to finish installing.'});
+          if(run.engine==='local'){const provider=PROVIDERS.find(p=>p.id===run.analysis);if(provider?.blockedReason)return json(400,{error:provider.blockedReason});}
           if(run.engine==='local'&&!runProcess){
             const status=await readStatus();
             if(!status.local?.ready)return json(400,{error:'Install local video tools and WhisperX in Settings before starting a local run.'});
@@ -130,7 +124,7 @@ export async function createApp({dataDir=process.env.YT_WATCHER_DATA||path.join(
         if(match){const job=jobs.get(match[1]);if(!job)return json(404,{error:'Run not found.'});
           if(req.method==='GET'&&!match[2])return json(200,job);
           if(req.method==='POST'&&match[2]==='cancel'){
-            if(['queued','running'].includes(job.status)){job.status='cancelled';job.stage='Cancelled by you.';job.finishedAt=new Date().toISOString();if(active?.id===job.id)active.controller.abort();await persist();}return json(200,job);
+            if(['queued','running'].includes(job.status)){if(active?.id===job.id){job.stage='Stopping processing…';active.controller.abort();}else{job.status='cancelled';job.stage='Cancelled by you.';job.finishedAt=new Date().toISOString();}await persist();}return json(200,job);
           }
           if(req.method==='DELETE'&&!match[2]){if(['queued','running'].includes(job.status))return json(409,{error:'Cancel this run before deleting it.'});jobs.delete(job.id);await persist();await fs.rm(path.join(dataDir,'evidence',job.id),{recursive:true,force:true});return json(200,{deleted:true});}
           if(req.method==='GET'&&match[2]==='export'){
