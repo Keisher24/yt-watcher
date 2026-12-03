@@ -25,7 +25,7 @@ jobs:
           python3 - <<'PY'
           import base64, os
           try:
-              assert len(base64.b64decode(os.environ.get('SPARKLE_PRIVATE_KEY',''), validate=True)) == 32
+              assert len(base64.b64decode(os.environ.get('SPARKLE_PRIVATE_KEY','').strip(), validate=True)) == 32
           except Exception:
               raise SystemExit('Configure the SPARKLE_PRIVATE_KEY Actions secret using scripts/setup-update-signing.command. No release was published.')
           PY
