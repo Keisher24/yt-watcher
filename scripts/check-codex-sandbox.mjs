@@ -14,7 +14,7 @@ try{
   await fs.writeFile(sentinel,'TEST_ONLY');
   const env={...providerEnv('codex'),CODEX_HOME:path.join(folder,'codex-home')};
   await fs.mkdir(env.CODEX_HOME);
-  const args=[...codexPolicy,'sandbox','macos','--permission-profile','watcher','--'];
+  const args=[...codexPolicy,'sandbox','--permission-profile','watcher','--'];
   const positive=await runChild(executable,[...args,'/bin/echo','sandbox-started'],{cwd:folder,env,timeoutMs:15000});
   assert.equal(positive.code,0,positive.stderr);
   assert.match(positive.stdout,/sandbox-started/);
