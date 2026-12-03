@@ -90,7 +90,7 @@ final class WatcherApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
               let node = nodePaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             let alert = NSAlert()
             alert.messageText = "First-time setup is needed"
-            alert.informativeText = "Run Setup-YT-Watcher.command from the downloaded folder to install Node.js, Python, local video tools and WhisperX. Then install and sign in to your own Claude Code CLI for automatic answers. Codex uses manual evidence export."
+            alert.informativeText = "Run Setup-YT-Watcher.command from the downloaded folder to install Node.js, Python, local video tools and WhisperX. Then install and sign in to your own Codex or Claude Code CLI for automatic answers."
             alert.addButton(withTitle: "Open setup")
             alert.addButton(withTitle: "Close")
             if alert.runModal() == .alertFirstButtonReturn, let setup = Bundle.main.resourceURL?.appendingPathComponent("scripts/setup-mac.command") { NSWorkspace.shared.open(setup) }

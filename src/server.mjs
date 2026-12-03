@@ -5,6 +5,7 @@ import {PassThrough, Writable} from 'node:stream';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {synthesize as synthesizeProvider,PROVIDERS} from './synthesize.mjs';
+import {probeProvider} from './provider-security.mjs';
 import {findExecutable,runtimeEnv,redact,runChild} from './runtime.mjs';
 import {MODES,PROMPTS,validateRun,buildPrompt} from './domain.mjs';
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -33,7 +34,26 @@ export async function createApp({dataDir=process.env.YT_WATCHER_DATA||path.join(
   }
   const readStatus=getStatus||(()=>startPython(['status']));
   const installLocal=setupProcess||((ctx)=>startPython(['setup'],ctx));
-  async function providerStatus(){return Promise.all(PROVIDERS.map(async p=>({...p,available:p.id==='none'||(!p.blockedReason&&Boolean(await findExecutable(p.id)))})));}
+  async function providerStatus(){
+    return Promise.all(PROVIDERS.map(async p=>p.id==='none'?{...p,available:true}:{...p,...await probeProvider(p.id)}));
+  }
+  async function connectionError(analysis) {
+    if(runProcess || analysis==='none') return null;
+    const status=await probeProvider(analysis);
+    if(status.connection==='missing') return `${analysis==='codex'?'Codex':'Claude Code'} CLI is missing. Open Settings for installation instructions.`;
+    return status.available?null:status.message;
+  }
+  function queueError(){
+    if(setupTask) return 'Local setup is running. Wait for WhisperX to finish installing.';
+    if([...jobs.values()].filter(j=>['queued','running'].includes(j.status)).length>=10) return 'The queue is full. Wait for a run to finish.';
+    return null;
+  }
+  async function enqueue(job){
+    jobs.set(job.id,job);
+    await persist();
+    void pump();
+  }
+
   function setupSnapshot(){return {...setupState,logs:[...setupState.logs]};}
   async function doSetup(){
     try{
@@ -48,13 +68,14 @@ export async function createApp({dataDir=process.env.YT_WATCHER_DATA||path.join(
   async function pump(){
     if(active||closing||setupTask)return;
     const job=[...jobs.values()].find(j=>j.status==='queued');if(!job)return;
-    const controller=new AbortController();let resolveDone;const done=new Promise(r=>{resolveDone=r;});active={id:job.id,controller,done,resolveDone};job.status='running';job.stage=job.engine==='gemini'?'Watching with Gemini…':'Extracting local video evidence…';await persist();
+    const controller=new AbortController();let resolveDone;const done=new Promise(r=>{resolveDone=r;});active={id:job.id,controller,done,resolveDone};job.status='running';job.stage=job.evidenceId?'Reusing saved transcript and frames…':job.engine==='gemini'?'Watching with Gemini…':'Extracting local video evidence…';await persist();
     try{
-      const result=await processRun(job,{signal:controller.signal,onLog:log=>{const lines=log.split('\n').filter(Boolean);if(lines.length){job.stage=lines.at(-1).replace(/^\[watch\]\s*/,'').slice(0,300);}}});
+      const result=job.evidenceId?{code:0,report:job.report}:await processRun(job,{signal:controller.signal,onLog:log=>{const lines=log.split('\n').filter(Boolean);if(lines.length){job.stage=lines.at(-1).replace(/^\[watch\]\s*/,'').slice(0,300);}}});
       if(controller.signal.aborted)return;
       job.report=result.report||'';
       if(result.code!==0){job.status='failed';job.stage='The video engine could not finish.';job.error=job.report.split('## Unavailable evidence').at(-1).trim().slice(0,3000)||'No usable evidence was returned.';}
       else {
+        if(job.engine==='local')job.evidenceReady=Boolean(job.report);
         if(job.engine==='local'&&['codex','claude'].includes(job.analysis)){
           job.stage='Local extraction complete. Preparing your outputs with your selected provider…';await persist();
           job.content=await synthesize(job,{dataDir,signal:controller.signal,onLog:log=>{job.stage=log;}});
@@ -111,22 +132,38 @@ export async function createApp({dataDir=process.env.YT_WATCHER_DATA||path.join(
           let run;try{run=validateRun(body);}catch(e){return json(400,{error:e.message});}
           if([...jobs.values()].filter(j=>['queued','running'].includes(j.status)).length>=10)return json(429,{error:'The queue is full. Wait for a run to finish.'});
           if(setupTask)return json(409,{error:'Local setup is running. Wait for WhisperX to finish installing.'});
-          if(run.engine==='local'){const provider=PROVIDERS.find(p=>p.id===run.analysis);if(provider?.blockedReason)return json(400,{error:provider.blockedReason});}
           if(run.engine==='local'&&!runProcess){
             const status=await readStatus();
             if(!status.local?.ready)return json(400,{error:'Install local video tools and WhisperX in Settings before starting a local run.'});
-            if(run.analysis!=='none'&&!await findExecutable(run.analysis))return json(400,{error:`${run.analysis==='claude'?'Claude Code':'Codex'} is not installed. Open Settings for setup instructions.`});
+            const error=await connectionError(run.analysis);if(error)return json(400,{error});
           }
           if(run.engine==='gemini'&&!runProcess){const s=await readStatus();if(!s.geminiReady)return json(400,{error:'No Gemini key is configured. Add it to your existing watch configuration first.'});}
-          const job={...run,id:randomUUID(),createdAt:new Date().toISOString(),status:'queued',stage:'Waiting in queue',title:`Video ${run.videoId}`};jobs.set(job.id,job);await persist();void pump();return json(201,job);
+          const blocked=queueError();if(blocked)return json(409,{error:blocked});
+          const job={...run,id:randomUUID(),createdAt:new Date().toISOString(),status:'queued',stage:'Waiting in queue',title:`Video ${run.videoId}`};await enqueue(job);return json(201,job);
         }
-        const match=url.pathname.match(/^\/api\/runs\/([a-f0-9-]+)(?:\/(cancel|export|frame))?$/);
+        const match=url.pathname.match(/^\/api\/runs\/([a-f0-9-]+)(?:\/(cancel|export|frame|regenerate))?$/);
         if(match){const job=jobs.get(match[1]);if(!job)return json(404,{error:'Run not found.'});
           if(req.method==='GET'&&!match[2])return json(200,job);
+          if(req.method==='POST'&&match[2]==='regenerate'){
+            if(job.engine!=='local'||!job.report||['queued','running'].includes(job.status)||
+               !(job.evidenceReady||job.status==='completed'||job.stage==='Processing stopped.')){
+              return json(409,{error:'This workspace has no completed local evidence to reuse.'});
+            }
+            if(!['codex','claude'].includes(body.analysis))return json(400,{error:'Choose Codex or Claude Code.'});
+            let run;try{run=validateRun({...job,analysis:body.analysis,model:body.model||''});}catch(e){return json(400,{error:e.message});}
+            const unavailable=await connectionError(run.analysis);
+            if(unavailable)return json(400,{error:unavailable});
+            if(!jobs.has(job.id))return json(404,{error:'The original workspace was deleted.'});
+            const blocked=queueError();if(blocked)return json(409,{error:blocked});
+            const next={...run,id:randomUUID(),evidenceId:job.evidenceId||job.id,evidenceReady:true,
+              report:job.report,title:job.title,createdAt:new Date().toISOString(),status:'queued',stage:'Waiting to analyze saved evidence'};
+            await enqueue(next);
+            return json(201,next);
+          }
           if(req.method==='POST'&&match[2]==='cancel'){
             if(['queued','running'].includes(job.status)){if(active?.id===job.id){job.stage='Stopping processing…';active.controller.abort();}else{job.status='cancelled';job.stage='Cancelled by you.';job.finishedAt=new Date().toISOString();}await persist();}return json(200,job);
           }
-          if(req.method==='DELETE'&&!match[2]){if(['queued','running'].includes(job.status))return json(409,{error:'Cancel this run before deleting it.'});jobs.delete(job.id);await persist();await fs.rm(path.join(dataDir,'evidence',job.id),{recursive:true,force:true});return json(200,{deleted:true});}
+          if(req.method==='DELETE'&&!match[2]){if(['queued','running'].includes(job.status))return json(409,{error:'Cancel this run before deleting it.'});jobs.delete(job.id);await persist();const evidenceId=job.evidenceId||job.id;if(![...jobs.values()].some(j=>(j.evidenceId||j.id)===evidenceId))await fs.rm(path.join(dataDir,'evidence',evidenceId),{recursive:true,force:true});return json(200,{deleted:true});}
           if(req.method==='GET'&&match[2]==='export'){
             const text=`# YT Watcher\n\nSource: ${job.url}\nCreated: ${job.createdAt}\nEngine: ${job.engine}\nStatus: ${job.status}\nOutputs: ${job.modes.join(', ')}\n\n${job.engine==='local'&&!['codex','claude'].includes(job.analysis)?'Local evidence only. Selected prompts have not been processed by an AI model.\n\n':''}${job.content||job.report||job.error||'No output yet.'}\n\n---\n\n## Applied prompt\n\n${buildPrompt(job)}`;
             res.writeHead(200,{'Content-Type':'text/markdown; charset=utf-8','Content-Disposition':`attachment; filename="yt-watcher-${job.videoId}.md"`});return res.end(text);
@@ -134,7 +171,7 @@ export async function createApp({dataDir=process.env.YT_WATCHER_DATA||path.join(
           if(req.method==='GET'&&match[2]==='frame'){
             const n=Number(url.searchParams.get('index'));const frames=[...(job.report||'').matchAll(/- `([^`]+\.(?:jpg|png))` \(t=([^,)]+)/g)];
             if(!Number.isInteger(n)||n<0||n>=frames.length)return json(404,{error:'Frame not found.'});
-            const frame=await fs.realpath(frames[n][1]);const base=await fs.realpath(path.join(dataDir,'evidence',job.id));
+            const frame=await fs.realpath(frames[n][1]);const base=await fs.realpath(path.join(dataDir,'evidence',job.evidenceId||job.id));
             if(!frame.startsWith(base+path.sep))return json(403,{error:'Frame is outside this run.'});
             res.writeHead(200,{'Content-Type':frame.endsWith('.png')?'image/png':'image/jpeg','Cache-Control':'private, max-age=3600'});return res.end(await fs.readFile(frame));
           }

@@ -1,8 +1,8 @@
 # Install YT Watcher on your own computer
 
-YT Watcher prepares video evidence locally, then runs your own signed-in official Claude Code CLI to produce the answer **inside YT Watcher**. You do not use the repository owner's account, keys, watch skill installation, or saved files.
+YT Watcher prepares video evidence locally, then runs your own signed-in Codex or Claude Code CLI to produce the answer **inside YT Watcher**. You do not use the repository owner's account, keys, watch skill installation, or saved files.
 
-Installing Claude Desktop by itself is not enough for automatic answers: YT Watcher needs the official Claude Code command-line tool available to launch. Codex Desktop or CLI can receive manual evidence exports; automatic Codex integration is disabled. Sign in through that provider's own official flow. The app does not collect passwords or copy subscription tokens.
+Install the official CLI for each provider you want to use. You can sign in to both and keep them connected independently.
 
 ## Support status
 
@@ -12,7 +12,7 @@ Installing Claude Desktop by itself is not enough for automatic answers: YT Watc
 | Intel Mac | Unsupported | WhisperX 3.8.6 requires PyTorch 2.8, which has no Intel macOS wheel. The setup helper and native build refuse Intel; no Intel artifact is published. |
 | Windows 10/11 x64 | Browser mode using the same local backend | Experimental. Setup helper and dependency instructions are provided; no native Windows `.exe` is included and a full Windows installation has not been verified. |
 
-Do not run a Mac `.app` on Windows. The current priority is the same native experience on another Mac. Compatibility with every LLM is not claimed: Claude Code has an enabled automatic adapter. Automatic Codex analysis is disabled until a complete tool-free boundary is verified; use Evidence only and export Markdown for your own Codex session.
+The native app requires Apple Silicon. Windows browser mode is experimental.
 
 ## 1. Get the app
 
@@ -73,7 +73,7 @@ codex login
 
 Complete the official sign-in using **your own account**. Your account must be eligible for the selected model and have remaining usage. Desktop and CLI sign-in availability can vary; verify the CLI rather than assuming a desktop session is sufficient.
 
-**Automatic Codex analysis is currently disabled**, even when the CLI is installed. The current CLI integration does not establish a complete tool-free boundary for untrusted video evidence. In YT Watcher choose **Evidence only**, process the video, then export Markdown and provide it to your own Codex session. No credential is shared with the app owner. There is no setting or environment override to re-enable the unsafe automatic connection.
+Use Codex CLI 0.171.0 or newer with **Sign in with ChatGPT**. In YT Watcher open **Settings → Refresh checks** to see the connection status. Choose Codex when creating a workspace or regenerating a saved answer.
 
 ### Claude Code
 
@@ -85,13 +85,13 @@ claude auth login
 claude auth status
 ```
 
-Complete authentication inside Claude Code using your own account and the method offered by Anthropic. Subscription eligibility, API billing, and limits remain subject to Anthropic's rules. YT Watcher does not offer a separate Claude Pro login, extract OAuth tokens, or send requests with the owner's account. An `ANTHROPIC_API_KEY` already present in your environment can cause the official CLI to use API billing instead of subscription usage; check your CLI authentication before generating.
+Complete authentication inside Claude Code using your own account and the method offered by Anthropic. Subscription eligibility, API billing, and limits remain subject to Anthropic's rules. YT Watcher does not offer a separate Claude Pro login, extract OAuth tokens, or send requests with the owner's account. YT Watcher drops inherited API keys and uses the CLI’s saved sign-in.
 
 In YT Watcher, refresh checks and select **Claude Code**. The installed CLI receives the transcript and sampled images and returns the answer to YT Watcher. Shell, file, and MCP tools are disabled for this analysis call; no permission-bypass flag is used.
 
 ### Choose a model
 
-Leave the **Model** field blank to use the provider default. Alternatively, enter a model name or alias available to your own CLI/account, such as an alias shown by that provider. For enabled automatic Claude Code analysis, the app passes the value to the CLI. Choosing a model name does not grant access to it; unsupported choices return an error and preserve the extracted evidence.
+Leave the **Model** field blank to use the provider default. Alternatively, enter a model name or alias available to your own CLI/account, such as an alias shown by that provider. The app passes the value to the selected CLI. Choosing a model name does not grant access to it; unsupported choices return an error and preserve the extracted evidence.
 
 ### Use another LLM
 
@@ -101,13 +101,13 @@ Select **Evidence only**, then export Markdown from the result. It includes the 
 
 1. Paste a YouTube video URL.
 2. Keep **Local · captions / WhisperX** selected.
-3. Select Claude Code for automatic analysis and optionally choose a model, or Evidence only for manual use with Codex.
+3. Select Codex or Claude Code before generating. To switch after a run, open its result and choose **Regenerate from saved evidence**. The new answer is saved separately and uses the existing transcript and frames.
 4. Choose your output styles and prompts, then click **Create workspace**.
 5. View the answer, applied prompts, frames, and raw report. Copy or export the result.
 
 Captions are attempted first. If they are missing, local WhisperX transcribes the audio. Gemini is not required. No automatic switch to Gemini, OpenAI transcription, or Groq transcription occurs if extraction fails.
 
-Transcription is local; automatic Claude Code reasoning is generally cloud processing by your chosen provider. Codex receives exported evidence only when you provide it manually. Transcript and sampled frames are sent for the answer. This is not a fully offline language model.
+WhisperX transcription stays on your device. When you choose Codex or Claude, the selected provider receives the transcript and sampled frames and uses your own account and usage limits.
 
 ## Build from source on a Mac
 
@@ -131,7 +131,7 @@ A native Windows desktop executable is not provided in this version. The Node/Py
 
 1. Install [Git](https://git-scm.com/downloads/win), [Node.js LTS](https://nodejs.org), and Python 3.12. Ensure Node and Python are on PATH.
 2. Download/clone the source repository. In PowerShell in that folder, run the reviewed `scripts/setup-windows.ps1` file. If PowerShell blocks scripts, follow your organization's policy or use the manual package commands below; the project does not change execution policy.
-3. Install the official [Claude Code CLI](https://code.claude.com/docs/en/overview) using its Windows instructions, and complete your own sign-in. Codex is available only through manual evidence export.
+3. For analysis, install and sign in to your chosen official CLI. The native signed build and Codex filesystem enforcement checks target Apple Silicon macOS.
 4. Reopen PowerShell after installations, run `npm test`, then `npm start`. Open the local URL printed by the service.
 
 Manual dependency installation using Windows Package Manager:
@@ -156,7 +156,7 @@ The managed installer has Windows/Linux CPU-package branches, but the bundled Wh
 | Python errors on startup | Run the setup helper; use Python 3.10+ for the app, with managed Python 3.12 for WhisperX. |
 | WhisperX is not ready | Run local setup and read the install log. Check network, disk, RAM, and the successful warm-up marker. |
 | Provider CLI not found | Install it for your own user, restart the app, and refresh checks. |
-| Automatic Codex is disabled | Use Evidence only and export Markdown for your own Codex session; installation does not remove the security block. |
+| Sign-in expired | Run the affected provider’s sign-in command in Terminal, refresh checks, and regenerate from saved evidence. |
 | CLI is found but analysis fails | Check official CLI sign-in, selected model, usage limits, network, and provider errors. Found does not mean authenticated. |
 | Gemini is overloaded | Keep the local engine selected. Gemini is optional. |
 | YouTube rejects a download | Check yt-dlp's error. Update its owning installation. Do not bypass authentication or TLS checks. |
@@ -176,3 +176,7 @@ CI resolves Apple Silicon WhisperX dependencies, runs unit/protocol and real pro
 Install the first updater-enabled build manually and move the app to Applications. Later releases can be installed through **YT Watcher → Check for Updates…**. The app checks daily, shows release notes, and waits for you to choose Install; it does not silently replace itself. You can disable background checks with **Automatically Check for Updates** in the same menu.
 
 Updates replace only the application bundle. They do not reset history, prompts, WhisperX, or your provider's CLI login. Finish active video work before installing. If an update check fails while offline, retry later; your installed version keeps working. Existing older apps without this menu still require one manual replacement. Update signatures do not remove macOS Gatekeeper checks for the first installation.
+
+## Provider restrictions
+
+Use Claude Code 2.1.248 or later with the restricted and safe mode options. YT Watcher starts analysis in a fresh working directory. Claude receives evidence through stdin with built-in tools and MCP tools disabled, using restricted mode, safe mode and hooks disabled. Codex uses an explicit deny-by-default filesystem profile with only minimal runtime reads, no tool network or approvals, and shell, image-reading, web search, hooks, plugins and connector features disabled. Sampled frames are attached directly to the initial request. The CLI authenticates using its own sign-in store. The app does not import provider tokens or ambient API keys. Enterprise setups with managed provider policies are outside this release's verification.

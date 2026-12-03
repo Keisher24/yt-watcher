@@ -8,7 +8,7 @@ A native Mac workspace that turns YouTube videos into summaries, beginner lesson
 
 1. Download `YTWatcher-macOS.zip` from [Releases](https://github.com/Keisher24/yt-watcher/releases/latest) after the owner configures release signing and publishes the first updater-enabled build. Until then, use the Apple Silicon artifact from a successful [GitHub Actions run](https://github.com/Keisher24/yt-watcher/actions).
 2. Unzip it and run the included `Setup-YT-Watcher.command`. It asks before downloading dependencies and the WhisperX model. Install Homebrew first if needed.
-3. Install the official **Claude Code CLI** for automatic answers, then sign in through that tool using your own account. Codex currently uses manual evidence export. Installing the desktop chat app alone is not sufficient.
+3. Install and sign in to the official Codex CLI, Claude Code CLI, or both. Refresh checks in Settings.
 4. Open `YT Watcher.app`, check **Settings → Local video processing**, and select your provider.
 5. Paste a video link, choose outputs and prompts, and click **Create workspace**. The answer appears inside YT Watcher.
 
@@ -18,7 +18,7 @@ The full guide covers setup requirements, provider login, Intel vs Apple Silicon
 
 | Analysis choice | Connection | Result |
 | --- | --- | --- |
-| Codex | Export evidence and use your own Codex session manually | Automatic connection disabled until a complete tool-free boundary is verified |
+| Codex | Official CLI with your own ChatGPT sign-in | Answer inside YT Watcher |
 | Claude Code | Your installed, unmodified official Claude Code CLI and its official authentication | Answer inside YT Watcher |
 | Evidence only | No model connection | Transcript/report and applied prompts for use with another LLM |
 
@@ -26,7 +26,7 @@ Choose a provider for each video and optionally enter a model name available to 
 
 YT Watcher does not implement its own Claude Pro or ChatGPT login and does not collect subscription tokens. The official CLI handles authentication and provider billing. This app does not intermediate paid usage on friends' behalf.
 
-Automatic analysis currently supports Claude Code. Automatic Codex analysis is blocked at both the API and adapter boundaries; an installed Codex CLI does not enable it. The prior Codex adapter remains testable only through trusted process substitutes for future hardening. Other LLMs can use exported Markdown manually; automatic compatibility requires another provider adapter.
+Choose Codex or Claude Code before generating. From a saved result, regenerate with either provider using the same transcript and frames. Both sign-ins stay connected, and each answer remains in your library.
 
 ## Local video processing
 
@@ -36,7 +36,7 @@ On first launch, the setup screen checks FFmpeg, FFprobe, yt-dlp, and WhisperX r
 
 Allow about 1.5 GB of initial downloads, at least 3 GB free disk, and 8 GB RAM. Long videos require more resources. Node.js 22+, Python 3.10+, FFmpeg/FFprobe, yt-dlp, uv, and Deno are covered by the Mac setup helper.
 
-**Local transcription does not mean offline AI reasoning.** Automatic Claude Code analysis sends the transcript and sampled frames to your provider. A manual Codex export is sent only when you provide it to Codex yourself. Source services are contacted for downloads. Gemini remains optional and is never a fallback.
+**Transcription stays local.** The selected provider receives the transcript and sampled frames and uses your own account.
 
 ## Features
 
@@ -100,7 +100,7 @@ Executable overrides: `YT_WATCHER_NODE` (native Mac host), `YT_WATCHER_PYTHON`, 
 - `vendor/watch/`: bundled video-processing snapshot, v0.3.2, with license notice.
 - `tests/`: source validation, persistence, queue, explicit installation consent, readiness gating, setup cancellation/retry, provider arguments, frame attachments, and error handling.
 
-**40 automated tests pass locally.** Tests include the production Codex block, Intel setup rejection, stdout error parsing, and real subprocess termination. Build/signature/package checks are performed separately; a previous local fixture verified frame extraction and cached WhisperX speech transcription.
+Automated tests cover provider restrictions, error handling, regeneration, and shared evidence cleanup. See the PR checks for build and signing results.
 
 Provider adapters are tested with controlled subprocess substitutes, not fabricated live model results. A complete fresh-computer install, actual Claude generation, live YouTube-to-provider generation and Windows operation still need end-to-end validation. Failed analysis preserves the extraction report and frames.
 
@@ -116,7 +116,7 @@ This release targets Apple Silicon only. CI resolves the real WhisperX dependenc
 
 Cancellation and timeouts use a graceful stop, then force termination of the process group. Runs remain stopping until the child closes, before the next queued run starts or its analysis directory is removed. Real subprocess regression tests cover children that ignore termination and, on Unix, a stubborn descendant.
 
-The retained Codex adapter parses redacted JSON stdout errors and stderr fallbacks. It cannot be invoked with a real process in this release: the API and adapter both reject automatic Codex work. Tests use explicit trusted process substitutes, which are never accepted from HTTP/native requests. Use Evidence only to export Markdown to your own Codex session.
+Codex and Claude are launched with restricted tool settings and a minimal environment. See INSTALL.md for security controls and sign-in requirements.
 
 Before distributing a release, manually validate installation from the downloaded ZIP on a fresh Apple Silicon Mac, captionless-video transcription, authenticated Claude text/image input, expired login, cancellation, and Gatekeeper handling. Local tests and CI builds are not evidence that these manual checks passed. Builds remain ad hoc signed and unnotarized.
 

@@ -1,7 +1,8 @@
 # What's new
 
-- Check for updates from the YT Watcher menu.
-- Get notified when a new version is available, review its release notes, and choose when to install.
-- Update the app without replacing your saved workspaces, prompts, provider login, or WhisperX installation.
+- Generate answers directly in YT Watcher with your own Codex or Claude Code account.
+- Keep both providers signed in and choose which one to use for each answer.
+- Regenerate from an existing transcript and frames without processing the video again.
+- See CLI sign-in status and get actionable sign-in and usage errors.
 
-This release supports Apple Silicon Macs. Claude Code provides automatic analysis; Codex uses manual evidence export.
+Use Check for Updates on Apple Silicon to install this release when it is published.

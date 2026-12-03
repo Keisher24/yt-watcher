@@ -41,6 +41,10 @@ jobs:
           python scripts/check-syntax.py
           python -m pip install uv
           uv pip install --dry-run --target "$RUNNER_TEMP/whisperx-resolution" --python-version 3.12 --python-platform aarch64-apple-darwin 'whisperx==3.8.6'
+      - name: Check Codex filesystem enforcement on macOS
+        run: |
+          npm install --global @openai/codex@0.171.0
+          node scripts/check-codex-sandbox.mjs
       - name: Assign release identity
         id: identity
         env:
