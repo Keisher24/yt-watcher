@@ -1,6 +1,6 @@
 {
   "name": "yt-watcher",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "A local macOS video workspace powered by watch",
   "type": "module",
@@ -10,7 +10,9 @@
     "build:mac": "bash scripts/build-mac.sh",
     "package:mac": "bash scripts/package.sh",
     "setup:local": "python3 src/local_setup.py --install",
-    "doctor": "python3 src/local_setup.py"
+    "doctor": "python3 src/local_setup.py",
+    "setup:updates": "bash scripts/setup-update-signing.command",
+    "test:updates": "bash scripts/test-updates.sh"
   },
   "engines": {
     "node": ">=22"

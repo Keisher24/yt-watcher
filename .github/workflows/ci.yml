@@ -45,6 +45,9 @@ jobs:
       - name: Package Mac app with first-run setup
         if: runner.os == 'macOS'
         run: npm run package:mac
+      - name: Verify update signatures and tamper rejection
+        if: runner.os == 'macOS'
+        run: npm run test:updates
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:

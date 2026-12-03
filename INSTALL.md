@@ -16,6 +16,9 @@ Do not run a Mac `.app` on Windows. The current priority is the same native expe
 
 ## 1. Get the app
 
+For an updater-enabled published version, download `YTWatcher-macOS.zip` from [Releases](https://github.com/Keisher24/yt-watcher/releases/latest). If the first signed release has not been published yet, use the Actions artifact below. The owner must complete the signing-secret setup in `RELEASING.md` before automatic publication works.
+
+
 Open [GitHub Actions](https://github.com/Keisher24/yt-watcher/actions), open a **successful** `Test and build` run, and download **YTWatcher-macOS-arm64** for an Apple Silicon Mac. Intel Macs are unsupported in this release. Artifact downloads normally require signing in to GitHub. Unzip the outer GitHub artifact, then unzip the app package inside it.
 
 Keep `Setup-YT-Watcher.command`, `INSTALL.md`, and `YT Watcher.app` together while setting up. The app can be moved to Applications afterward. A source-code ZIP is not a compiled app.
@@ -167,3 +170,9 @@ Each computer stores its own history and evidence. Provider credentials stay wit
 ## Verification limits
 
 CI resolves Apple Silicon WhisperX dependencies, runs unit/protocol and real process-cancellation tests, and builds/signs/packages the app. It does not install and warm WhisperX on a fresh Mac or authenticate a real Claude account. Validate those steps manually before sharing a release. A macOS 13 binary deployment target does not prove all current Homebrew packages work on that macOS version.
+
+## Updating an installed app
+
+Install the first updater-enabled build manually and move the app to Applications. Later releases can be installed through **YT Watcher → Check for Updates…**. The app checks daily, shows release notes, and waits for you to choose Install; it does not silently replace itself. You can disable background checks with **Automatically Check for Updates** in the same menu.
+
+Updates replace only the application bundle. They do not reset history, prompts, WhisperX, or your provider's CLI login. Finish active video work before installing. If an update check fails while offline, retry later; your installed version keeps working. Existing older apps without this menu still require one manual replacement. Update signatures do not remove macOS Gatekeeper checks for the first installation.

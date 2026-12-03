@@ -6,8 +6,11 @@ if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
 fi
 cd "$(dirname "$0")/.."
 APP="$PWD/build/YT Watcher.app"
+SPARKLE="$(python3 scripts/fetch-sparkle.py)"
+# Recreate only this generated bundle to prevent stale resource files in releases.
+rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" .runtime/swift-cache .runtime/AppIcon.iconset
-swiftc -module-cache-path "$PWD/.runtime/swift-cache" -target "$(uname -m)-apple-macosx13.0" -O native/Watcher.swift -o "$APP/Contents/MacOS/YTWatcher" -framework AppKit -framework WebKit
+swiftc -module-cache-path "$PWD/.runtime/swift-cache" -target "$(uname -m)-apple-macosx13.0" -O native/Watcher.swift -F "$SPARKLE" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$APP/Contents/MacOS/YTWatcher" -framework AppKit -framework WebKit
 swiftc -module-cache-path "$PWD/.runtime/swift-cache" native/Icon.swift -o .runtime/make-icon -framework AppKit
 .runtime/make-icon "$PWD/.runtime/AppIcon.iconset"
 python3 - "$APP/Contents/Resources/AppIcon.icns" <<'PYICON'
@@ -20,28 +23,17 @@ for kind, filename in [('icp4','icon_16x16.png'),('icp5','icon_32x32.png'),('ic0
 body=b''.join(chunks)
 Path(sys.argv[1]).write_bytes(b'icns'+struct.pack('>I',len(body)+8)+body)
 PYICON
-for dir in src web vendor scripts; do
+for dir in src web vendor; do
   mkdir -p "$APP/Contents/Resources/$dir"
   cp -R "$dir/" "$APP/Contents/Resources/$dir/"
 done
+mkdir -p "$APP/Contents/Resources/scripts"
+cp scripts/setup-mac.command "$APP/Contents/Resources/scripts/setup-mac.command"
 cp INSTALL.md "$APP/Contents/Resources/INSTALL.md"
-cat > "$APP/Contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleName</key><string>YT Watcher</string>
-<key>CFBundleDisplayName</key><string>YT Watcher</string>
-<key>CFBundleIdentifier</key><string>com.enrayliu.ytwatcher</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>1.1.0</string>
-<key>CFBundleExecutable</key><string>YTWatcher</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleIconFile</key><string>AppIcon</string>
-<key>LSMinimumSystemVersion</key><string>13.0</string>
-<key>NSHighResolutionCapable</key><true/>
-<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-</dict></plist>
-PLIST
+cp "$SPARKLE/LICENSE" "$APP/Contents/Resources/Sparkle-LICENSE"
+mkdir -p "$APP/Contents/Frameworks"
+/usr/bin/ditto "$SPARKLE/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+python3 scripts/write-app-plist.py "$APP/Contents/Info.plist"
 find "$APP/Contents/Resources" -type d -name __pycache__ -prune -exec rm -rf {} +
 codesign --force --deep --sign - "$APP"
 echo "Built $APP"
