@@ -6,7 +6,7 @@ A native Mac workspace that turns YouTube videos into summaries, beginner lesson
 
 ## Install and open
 
-1. Download the Apple Silicon Mac ZIP (`YTWatcher-macOS-arm64`) from a successful [GitHub Actions run](https://github.com/Keisher24/yt-watcher/actions).
+1. Download `YTWatcher-macOS.zip` from [Releases](https://github.com/Keisher24/yt-watcher/releases/latest) after the owner configures release signing and publishes the first updater-enabled build. Until then, use the Apple Silicon artifact from a successful [GitHub Actions run](https://github.com/Keisher24/yt-watcher/actions).
 2. Unzip it and run the included `Setup-YT-Watcher.command`. It asks before downloading dependencies and the WhisperX model. Install Homebrew first if needed.
 3. Install the official **Claude Code CLI** for automatic answers, then sign in through that tool using your own account. Codex currently uses manual evidence export. Installing the desktop chat app alone is not sufficient.
 4. Open `YT Watcher.app`, check **Settings → Local video processing**, and select your provider.
@@ -100,7 +100,7 @@ Executable overrides: `YT_WATCHER_NODE` (native Mac host), `YT_WATCHER_PYTHON`, 
 - `vendor/watch/`: bundled video-processing snapshot, v0.3.2, with license notice.
 - `tests/`: source validation, persistence, queue, explicit installation consent, readiness gating, setup cancellation/retry, provider arguments, frame attachments, and error handling.
 
-**36 automated tests pass locally.** Tests include the production Codex block, Intel setup rejection, stdout error parsing, and real subprocess termination. Build/signature/package checks are performed separately; a previous local fixture verified frame extraction and cached WhisperX speech transcription.
+**40 automated tests pass locally.** Tests include the production Codex block, Intel setup rejection, stdout error parsing, and real subprocess termination. Build/signature/package checks are performed separately; a previous local fixture verified frame extraction and cached WhisperX speech transcription.
 
 Provider adapters are tested with controlled subprocess substitutes, not fabricated live model results. A complete fresh-computer install, actual Claude generation, live YouTube-to-provider generation and Windows operation still need end-to-end validation. Failed analysis preserves the extraction report and frames.
 
@@ -119,3 +119,9 @@ Cancellation and timeouts use a graceful stop, then force termination of the pro
 The retained Codex adapter parses redacted JSON stdout errors and stderr fallbacks. It cannot be invoked with a real process in this release: the API and adapter both reject automatic Codex work. Tests use explicit trusted process substitutes, which are never accepted from HTTP/native requests. Use Evidence only to export Markdown to your own Codex session.
 
 Before distributing a release, manually validate installation from the downloaded ZIP on a fresh Apple Silicon Mac, captionless-video transcription, authenticated Claude text/image input, expired login, cancellation, and Gatekeeper handling. Local tests and CI builds are not evidence that these manual checks passed. Builds remain ad hoc signed and unnotarized.
+
+## In-app updates
+
+Updater-enabled builds check daily for signed releases. Choose **YT Watcher → Check for Updates…**, review the release notes, then choose Install. The app downloads the replacement itself; user history, prompts, local dependencies, and provider sign-in stay separate. Automatic installation is disabled, and background checks can be toggled in the app menu.
+
+Install this updater-enabled version manually once. Earlier builds cannot acquire an updater just because source code was merged. For the owner, merging reviewed code into `main` starts the signed release workflow after the one-time signing-secret setup. See [RELEASING.md](RELEASING.md). No unsigned release is published when the signing secret is absent.

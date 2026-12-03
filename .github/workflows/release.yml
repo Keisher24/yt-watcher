@@ -1,0 +1,82 @@
+name: Publish signed Mac update
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: signed-mac-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require owner signing secret
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          try:
+              assert len(base64.b64decode(os.environ.get('SPARKLE_PRIVATE_KEY','').strip(), validate=True)) == 32
+          except Exception:
+              raise SystemExit('Configure the SPARKLE_PRIVATE_KEY Actions secret using scripts/setup-update-signing.command. No release was published.')
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify application
+        run: |
+          npm test
+          python scripts/check-syntax.py
+          python -m pip install uv
+          uv pip install --dry-run --target "$RUNNER_TEMP/whisperx-resolution" --python-version 3.12 --python-platform aarch64-apple-darwin 'whisperx==3.8.6'
+      - name: Assign release identity
+        id: identity
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          python - <<'PY'
+          import json, os
+          version=json.load(open('package.json'))['version']
+          build=100+int(os.environ['RUN_NUMBER'])
+          with open(os.environ['GITHUB_ENV'],'a') as out:
+              out.write(f'RELEASE_VERSION={version}\nBUILD_NUMBER={build}\nRELEASE_TAG=v{version}-build.{build}\n')
+          PY
+      - name: Reject stale or duplicate build numbers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/check-release-order.py
+      - name: Build and verify Mac app
+        run: |
+          npm run build:mac
+          codesign --verify --deep --strict 'build/YT Watcher.app'
+          npm run package:mac
+      - name: Verify update security
+        run: npm run test:updates
+      - name: Sign update and feed
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          swiftc -module-cache-path "$PWD/.runtime/swift-cache" native/UpdateKeys.swift -o .runtime/update-keys
+          SPARKLE="$(python scripts/fetch-sparkle.py)"
+          python scripts/prepare-release.py --archive dist/YTWatcher-update-arm64.zip --destination .runtime/published-update --tools "$SPARKLE/bin" --key-tool .runtime/update-keys --tag "$RELEASE_TAG"
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Upload every asset to a draft, then make the release/feed visible together.
+          # Published tags/assets are immutable by policy; never use upload --clobber.
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "YT Watcher $RELEASE_VERSION (build $BUILD_NUMBER)" --notes-file RELEASE_NOTES.md dist/YTWatcher-macOS.zip .runtime/published-update/YTWatcher-update-arm64.zip .runtime/published-update/appcast.xml .runtime/published-update/release.json
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          echo "Published $RELEASE_TAG. Existing updater-enabled apps can check for it." >> "$GITHUB_STEP_SUMMARY"

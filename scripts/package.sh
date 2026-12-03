@@ -8,12 +8,14 @@ mkdir -p .runtime/mac-package
 cp scripts/setup-mac.command .runtime/mac-package/Setup-YT-Watcher.command
 cp INSTALL.md .runtime/mac-package/INSTALL.md
 /usr/bin/ditto -c -k --sequesterRsrc .runtime/mac-package dist/YTWatcher-macOS.zip
+# Sparkle installs only the app; owner helpers and signing material are never update payloads.
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "build/YT Watcher.app" dist/YTWatcher-update-arm64.zip
 python3 - <<'PY'
 from pathlib import Path
 import zipfile
 root=Path.cwd()
 with zipfile.ZipFile(root/'dist/YTWatcher-source.zip','w',zipfile.ZIP_DEFLATED) as archive:
-    for name in ['README.md','INSTALL.md','CONTRIBUTING.md','package.json','.gitignore','.github','src','web','native','scripts','tests','vendor']:
+    for name in ['README.md','INSTALL.md','RELEASING.md','RELEASE_NOTES.md','updates','CONTRIBUTING.md','package.json','.gitignore','.github','src','web','native','scripts','tests','vendor']:
         p=root/name
         paths=[p] if p.is_file() else sorted(p.rglob('*'))
         for item in paths:

@@ -1,7 +1,11 @@
 import AppKit
 import WebKit
+import Sparkle
 
-final class WatcherApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply, WKURLSchemeHandler {
+final class WatcherApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply, WKURLSchemeHandler, NSMenuItemValidation {
+    var updaterController: SPUStandardUpdaterController!
+    var automaticChecksItem: NSMenuItem!
+    var terminationRequested = false
     var window: NSWindow!
     var web: WKWebView!
     var backend: Process?
@@ -14,7 +18,9 @@ final class WatcherApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        updaterController = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
         setupMenu()
+        updaterController.startUpdater()
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1380, height: 930), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "YT Watcher"
         window.minSize = NSSize(width: 700, height: 650)
@@ -39,6 +45,10 @@ final class WatcherApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         bar.addItem(appItem)
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About YT Watcher", action: #selector(about), keyEquivalent: "")
+        let updateItem = appMenu.addItem(withTitle: "Check for Updates…", action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
+        updateItem.target = updaterController
+        automaticChecksItem = appMenu.addItem(withTitle: "Automatically Check for Updates", action: #selector(toggleUpdateChecks), keyEquivalent: "")
+        automaticChecksItem.target = self
         appMenu.addItem(withTitle: "Run first-time setup…", action: #selector(openSetup), keyEquivalent: "")
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Hide YT Watcher", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -60,11 +70,20 @@ final class WatcherApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         NSApp.mainMenu = bar
         NSApp.windowsMenu = windowMenu
     }
+    @objc func toggleUpdateChecks() {
+        updaterController.updater.automaticallyChecksForUpdates.toggle()
+    }
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem === automaticChecksItem {
+            menuItem.state = updaterController.updater.automaticallyChecksForUpdates ? .on : .off
+        }
+        return true
+    }
     @objc func openSetup() {
         if let setup = Bundle.main.resourceURL?.appendingPathComponent("scripts/setup-mac.command") { NSWorkspace.shared.open(setup) }
     }
     @objc func about() {
-        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "YT Watcher", .applicationVersion: "1.1.0", .credits: NSAttributedString(string: "Your personal video workspace.\nPowered by the watch video engine.")])
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "YT Watcher", .applicationVersion: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))", .credits: NSAttributedString(string: "Your personal video workspace.\nPowered by the watch video engine.")])
     }
     func startBackend() {
         guard let resource = Bundle.main.resourceURL,
@@ -119,7 +138,8 @@ final class WatcherApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         }
         process.terminationHandler = { [weak self] _ in
             DispatchQueue.main.async {
-                if NSApp.isRunning { self?.showError("The local video service stopped. Quit and reopen YT Watcher to reconnect. Your saved workspaces are preserved.") }
+                if self?.terminationRequested == true { NSApp.reply(toApplicationShouldTerminate: true) }
+                else if NSApp.isRunning { self?.showError("The local video service stopped. Quit and reopen YT Watcher to reconnect. Your saved workspaces are preserved.") }
             }
         }
         do { try process.run() } catch { showError("Could not start the local service: \(error.localizedDescription)") }
@@ -131,6 +151,15 @@ final class WatcherApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         alert.runModal()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // Sparkle and normal Quit both wait for the backend to cancel children and flush history.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let backend = backend, backend.isRunning else { return .terminateNow }
+        if !terminationRequested {
+            terminationRequested = true
+            backend.terminate()
+        }
+        return .terminateLater
+    }
     func applicationWillTerminate(_ notification: Notification) {
         backend?.terminationHandler = nil
         backend?.terminate()
