@@ -1,19 +1,23 @@
 name: Test and build
-
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-14]
+        include:
+          - os: ubuntu-latest
+            artifact: linux-tests
+          - os: windows-latest
+            artifact: windows-tests
+          - os: macos-15
+            artifact: YTWatcher-macOS-arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -26,18 +30,23 @@ jobs:
       - name: Test application
         run: npm test
       - name: Check Python syntax
-        run: python3 -m py_compile src/runner.py vendor/watch/*.py
+        run: python scripts/check-syntax.py
+      - name: Resolve Apple Silicon WhisperX dependencies
+        if: runner.os == 'macOS'
+        run: |
+          python -m pip install uv
+          uv pip install --dry-run --target "$RUNNER_TEMP/whisperx-resolution" --python-version 3.12 --python-platform aarch64-apple-darwin 'whisperx==3.8.6'
       - name: Build native Mac app
         if: runner.os == 'macOS'
         run: npm run build:mac
       - name: Verify app signature
         if: runner.os == 'macOS'
         run: codesign --verify --deep --strict 'build/YT Watcher.app'
-      - name: Package Mac app
+      - name: Package Mac app with first-run setup
         if: runner.os == 'macOS'
         run: npm run package:mac
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
-          name: YTWatcher-macOS
+          name: ${{ matrix.artifact }}
           path: dist/YTWatcher-macOS.zip
